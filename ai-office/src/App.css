@@ -1,5 +1,122 @@
-/* App.css — cleaned, pixel theme only */
+/* App.css - 朝廷主题样式 */
+
 #root {
-  max-width: 1400px;
-  margin: 0 auto;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* 房间区域悬停效果 */
+.room-area {
+  transition: border-color 0.3s ease;
+}
+
+.room-area:hover {
+  border-color: rgba(255, 215, 0, 0.3) !important;
+}
+
+/* 脉冲点动画 */
+.pulse-dot {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+@keyframes pulse-glow {
+  0%, 100% { 
+    opacity: 1;
+    box-shadow: 0 0 4px currentColor;
+  }
+  50% { 
+    opacity: 0.6;
+    box-shadow: 0 0 12px currentColor, 0 0 20px currentColor;
+  }
+}
+
+/* 闪烁动画 */
+.blink {
+  animation: blink-anim 1s step-end infinite;
+}
+
+@keyframes blink-anim {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* 浮动动画 */
+.float {
+  animation: float-anim 2s ease-in-out infinite;
+}
+
+@keyframes float-anim {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+/* 工作动画 - 打字/挥扇 */
+@keyframes working-anim {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+.working {
+  animation: working-anim 0.4s ease-in-out infinite;
+}
+
+/* 议事动画 - 点头 */
+@keyframes meeting-anim {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(2deg); }
+}
+
+.meeting {
+  animation: meeting-anim 0.6s ease-in-out infinite;
+}
+
+/* 待命动画 - 轻微摇摆 */
+@keyframes idle-anim {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(1px); }
+}
+
+.idle {
+  animation: idle-anim 0.8s ease-in-out infinite;
+}
+
+/* 自定义滚动条 */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0a0a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+/* 选中高亮 */
+.selected-character {
+  filter: drop-shadow(0 0 8px rgba(255, 215, 0, 0.6));
+  transform: scale(1.1);
+}
+
+/* CRT 扫描线效果（可选） */
+.crt-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0, 0, 0, 0.03) 2px,
+    rgba(0, 0, 0, 0.03) 4px
+  );
 }
