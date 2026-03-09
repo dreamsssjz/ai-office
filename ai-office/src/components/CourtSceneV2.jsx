@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { EMPLOYEES, STATUS_CONFIG } from '../data'
 import PixelSprite, { STATUS_BUBBLES } from './PixelSprite'
-import DayNightCycle from './DayNightCycle'
+import DayNightCycle, { TimeDisplay, getCurrentShichen } from './DayNightCycle'
 
 const TILE_SIZE = 40
 const GRID_W = 32
@@ -76,6 +76,279 @@ function areCharactersNear(char1, char2, distance = 3) {
   const dx = char1.x - char2.x
   const dy = char1.y - char2.y
   return Math.sqrt(dx * dx + dy * dy) < distance
+}
+
+// 任务进度条组件
+function TaskProgressBar({ task, progress, priority = 'normal' }) {
+  const priorityColors = {
+    low: '#60a5fa',
+    normal: '#4ade80',
+    high: '#facc15',
+    urgent: '#f87171'
+  }
+  const color = priorityColors[priority] || priorityColors.normal
+  
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#a0a0a0', marginBottom: 4 }}>
+        <span style={{ color: '#d4a574' }}>{task}</span>
+        <span style={{ color }}>{progress}%</span>
+      </div>
+      <div style={{
+        width: '100%',
+        height: 6,
+        backgroundColor: '#333',
+        borderRadius: 3,
+        overflow: 'hidden',
+        border: '1px solid #555'
+      }}>
+        <div style={{
+          width: `${progress}%`,
+          height: '100%',
+          backgroundColor: color,
+          borderRadius: 3,
+          transition: 'width 0.3s ease',
+          boxShadow: `0 0 8px ${color}50`
+        }} />
+      </div>
+    </div>
+  )
+}
+
+// 官员详情面板组件
+function OfficialDetailPanel({ official, onClose, allOfficials }) {
+  if (!official) return null
+  
+  const role = ROLE_MAP[official.id]
+  const status = STATUS_CONFIG[official.status]
+  const partner = official.isInteracting ? allOfficials.find(c => c.id === official.interactingWith) : null
+  
+  // 模拟任务数据
+  const tasks = [
+    { name: official.task || '暂无任务', progress: Math.floor(Math.random() * 40) + 60, priority: 'normal' },
+    { name: '本周目标完成度', progress: Math.floor(Math.random() * 30) + 70, priority: 'high' },
+  ]
+  
+  // 模拟统计数据
+  const stats = {
+    tasksCompleted: Math.floor(Math.random() * 20) + 10,
+    codeCommits: Math.floor(Math.random() * 50) + 20,
+    collaborations: Math.floor(Math.random() * 15) + 5,
+    efficiency: Math.floor(Math.random() * 20) + 80
+  }
+  
+  return (
+    <>
+      {/* 遮罩层 */}
+      <div 
+        onClick={onClose}
+        style={{
+          position: 'fixed',
+          top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.7)',
+          zIndex: 200,
+        }}
+      />
+      
+      {/* 面板 */}
+      <div style={{
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: 360,
+        background: 'linear-gradient(180deg, #2a1810 0%, #1a0f0a 100%)',
+        border: '3px solid #8b7355',
+        borderRadius: 12,
+        padding: 20,
+        zIndex: 201,
+        boxShadow: '0 0 40px rgba(0,0,0,0.8), 0 0 20px rgba(255,215,0,0.2)',
+        animation: 'panelIn 0.3s ease-out'
+      }}>
+        {/* 关闭按钮 */}
+        <button
+          onClick={onClose}
+          style={{
+            position: 'absolute',
+            top: 10,
+            right: 10,
+            background: 'transparent',
+            border: '1px solid #8b7355',
+            borderRadius: 4,
+            color: '#8b7355',
+            width: 28,
+            height: 28,
+            cursor: 'pointer',
+            fontSize: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >×</button>
+        
+        {/* 头部信息 */}
+        <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
+          <div style={{
+            width: 80,
+            height: 80,
+            background: '#1a0f0a',
+            border: '2px solid #FFD700',
+            borderRadius: 8,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative'
+          }}>
+            <PixelSprite
+              role={role}
+              direction="front"
+              status={official.status}
+              style={{ transform: 'scale(1.5)' }}
+            />
+            <div style={{
+              position: 'absolute',
+              bottom: -8,
+              background: status.color,
+              color: '#000',
+              padding: '2px 8px',
+              borderRadius: 10,
+              fontSize: 10,
+              fontWeight: 'bold'
+            }}>{status.label}</div>
+          </div>
+          
+          <div style={{ flex: 1 }}>
+            <h2 style={{ color: '#FFD700', margin: '0 0 4px', fontSize: 20 }}>{official.name}</h2>
+            <div style={{ color: '#8b7355', fontSize: 13, marginBottom: 4 }}>{official.title}</div>
+            <div style={{ color: '#a0a0a0', fontSize: 11 }}>{official.role}</div>
+            {official.character && (
+              <div style={{ color: '#d4a574', fontSize: 11, marginTop: 4 }}>
+                原型: {official.character} {official.emoji}
+              </div>
+            )}
+          </div>
+        </div>
+        
+        {/* 互动状态 */}
+        {partner && (
+          <div style={{
+            background: 'rgba(255,215,0,0.1)',
+            border: '1px solid #FFD700',
+            borderRadius: 6,
+            padding: 10,
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8
+          }}>
+            <span style={{ fontSize: 16 }}>💬</span>
+            <span style={{ color: '#FFD700', fontSize: 12 }}>
+              正在与 <strong>{partner.name}</strong> 交谈
+            </span>
+          </div>
+        )}
+        
+        {/* 任务进度 */}
+        <div style={{
+          background: 'rgba(0,0,0,0.3)',
+          borderRadius: 8,
+          padding: 12,
+          marginBottom: 16
+        }}>
+          <h3 style={{ color: '#FFD700', margin: '0 0 12px', fontSize: 14, borderBottom: '1px solid #8b7355', paddingBottom: 6 }}>
+            📋 当前任务
+          </h3>
+          {tasks.map((task, i) => (
+            <TaskProgressBar key={i} task={task.name} progress={task.progress} priority={task.priority} />
+          ))}
+        </div>
+        
+        {/* 统计数据 */}
+        <div style={{
+          background: 'rgba(0,0,0,0.3)',
+          borderRadius: 8,
+          padding: 12,
+          marginBottom: 16
+        }}>
+          <h3 style={{ color: '#FFD700', margin: '0 0 12px', fontSize: 14, borderBottom: '1px solid #8b7355', paddingBottom: 6 }}>
+            📊 本周统计
+          </h3>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <StatItem label="完成任务" value={stats.tasksCompleted} unit="个" />
+            <StatItem label="代码提交" value={stats.codeCommits} unit="次" />
+            <StatItem label="协作次数" value={stats.collaborations} unit="次" />
+            <StatItem label="工作效率" value={stats.efficiency} unit="%" />
+          </div>
+        </div>
+        
+        {/* 历史记录 */}
+        {official.history && official.history.length > 0 && (
+          <div style={{
+            background: 'rgba(0,0,0,0.3)',
+            borderRadius: 8,
+            padding: 12
+          }}>
+            <h3 style={{ color: '#FFD700', margin: '0 0 12px', fontSize: 14, borderBottom: '1px solid #8b7355', paddingBottom: 6 }}>
+              📜 近期记录
+            </h3>
+            <div style={{ maxHeight: 100, overflowY: 'auto' }}>
+              {official.history.slice().reverse().map((item, i) => (
+                <div key={i} style={{
+                  color: '#8b7355',
+                  fontSize: 11,
+                  padding: '4px 0',
+                  borderBottom: i < official.history.length - 1 ? '1px dotted #333' : 'none'
+                }}>
+                  • {item}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        
+        {/* 操作按钮 */}
+        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+          <button style={{
+            flex: 1,
+            padding: '8px 12px',
+            background: '#8b4513',
+            border: 'none',
+            borderRadius: 6,
+            color: '#fff',
+            fontSize: 12,
+            cursor: 'pointer'
+          }}>💬 发送消息</button>
+          <button style={{
+            flex: 1,
+            padding: '8px 12px',
+            background: '#2d5a3d',
+            border: 'none',
+            borderRadius: 6,
+            color: '#fff',
+            fontSize: 12,
+            cursor: 'pointer'
+          }}>📋 分配任务</button>
+        </div>
+      </div>
+      
+      <style>{`
+        @keyframes panelIn {
+          0% { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
+          100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+        }
+      `}</style>
+    </>
+  )
+}
+
+// 统计项组件
+function StatItem({ label, value, unit }) {
+  return (
+    <div style={{ textAlign: 'center', padding: '6px 0', background: 'rgba(255,255,255,0.05)', borderRadius: 4 }}>
+      <div style={{ color: '#FFD700', fontSize: 16, fontWeight: 'bold' }}>{value}{unit}</div>
+      <div style={{ color: '#8b7355', fontSize: 10 }}>{label}</div>
+    </div>
+  )
 }
 
 // 地砖组件
@@ -238,6 +511,7 @@ export default function CourtSceneV2() {
   
   const [characters, setCharacters] = useState(initChars)
   const [selected, setSelected] = useState(null)
+  const [detailOfficial, setDetailOfficial] = useState(null) // 详情面板显示的官员
   
   // 自动移动和互动逻辑
   useEffect(() => {
@@ -448,7 +722,10 @@ export default function CourtSceneV2() {
                     isMoving={char.isMoving}
                     isWorking={char.status === 'working'}
                     status={char.status}
-                    onClick={() => setSelected(char)}
+                    onClick={() => {
+                      setSelected(char)
+                      setDetailOfficial(char)
+                    }}
                     style={{
                       transform: isSelected ? 'scale(1.1)' : 'scale(1)',
                       transition: 'transform 0.2s ease',
@@ -531,7 +808,10 @@ export default function CourtSceneV2() {
           return (
             <div
               key={char.id}
-              onClick={() => setSelected(char)}
+              onClick={() => {
+                setSelected(char)
+                setDetailOfficial(char)
+              }}
               style={{
                 padding: 10,
                 marginTop: 8,
@@ -621,6 +901,15 @@ export default function CourtSceneV2() {
         )}
       </div>
       
+      {/* 详情面板 */}
+      {detailOfficial && (
+        <OfficialDetailPanel
+          official={detailOfficial}
+          onClose={() => setDetailOfficial(null)}
+          allOfficials={characters}
+        />
+      )}
+
       {/* CSS动画 */}
       <style>{`
         @keyframes flicker {
