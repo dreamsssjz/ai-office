@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { EMPLOYEES, STATUS_CONFIG } from '../data'
+import { EMPLOYEES, STATUS_CONFIG, UNASSIGNED_TASKS, PRIORITY_CONFIG } from '../data'
 import PixelSprite, { STATUS_BUBBLES } from './PixelSprite'
 import DayNightCycle, { TimeDisplay, getCurrentShichen } from './DayNightCycle'
 
@@ -59,19 +59,15 @@ const CIVIL_MILITARY_MAP = {
 
 // 光源配置
 const LIGHT_SOURCES = [
-  // 朝堂 - 蜡烛
   { type: 'candle', x: 2, y: 2, zone: 'court', name: '龙烛' },
   { type: 'candle', x: 13, y: 2, zone: 'court', name: '凤烛' },
   { type: 'candle', x: 7, y: 6, zone: 'court', name: '御烛' },
-  // 御书房 - 灯笼
   { type: 'lantern', x: 18, y: 2, zone: 'study', name: '书灯' },
   { type: 'lantern', x: 29, y: 2, zone: 'study', name: '墨灯' },
   { type: 'lantern', x: 25, y: 6, zone: 'study', name: '文灯' },
-  // 厢房 - 灯笼
   { type: 'lantern', x: 20, y: 13, zone: 'quarters', name: '睡灯' },
   { type: 'lantern', x: 28, y: 13, zone: 'quarters', name: '眠灯' },
   { type: 'lantern', x: 24, y: 17, zone: 'quarters', name: '夜灯' },
-  // 演武场 - 火把/火盆
   { type: 'torch', x: 2, y: 12, zone: 'training', name: '武火' },
   { type: 'torch', x: 13, y: 12, zone: 'training', name: '战火' },
   { type: 'brazier', x: 7, y: 14, zone: 'training', name: '演武火盆' },
@@ -86,19 +82,15 @@ function getBeijingHour() {
   return beijingTime.getHours()
 }
 
-// 计算光源亮度 (戌时19-21点逐渐点亮，亥时21-23点完全点亮)
+// 计算光源亮度
 function calculateLightIntensity(hour) {
   if (hour >= 21 && hour < 23) {
-    // 亥时：完全点亮
     return 1
   } else if (hour >= 19 && hour < 21) {
-    // 戌时：逐渐点亮 (19:00=0.3, 20:00=0.65, 21:00=1.0)
     return 0.3 + (hour - 19 + (new Date().getMinutes() / 60)) * 0.35
   } else if (hour >= 23 || hour < 5) {
-    // 子时、丑时、寅时、亥时后半：完全点亮
     return 1
   }
-  // 白天：光源关闭
   return 0
 }
 
@@ -215,204 +207,6 @@ function TaskProgressBar({ task, progress, priority = 'normal' }) {
   )
 }
 
-// 光源组件 - 高亮度版本
-function LightSource({ type, x, y, intensity }) {
-  if (intensity <= 0) return null
-  
-  // 不同光源类型的配置
-  const lightConfigs = {
-    candle: { 
-      color: '#FFD700', 
-      glow: '#FFA500', 
-      coreRadius: 60,      // 中心高亮半径
-      midRadius: 100,      // 中亮半径（3格）
-      outerRadius: 160,    // 微亮半径（5格）
-      coreOpacity: 0.7,    // 中心不透明度
-      midOpacity: 0.4,     // 中亮不透明度
-      outerOpacity: 0.15,  // 微亮不透明度
-    },
-    lantern: { 
-      color: '#FFA500', 
-      glow: '#FF8C00', 
-      coreRadius: 70,
-      midRadius: 120,
-      outerRadius: 180,
-      coreOpacity: 0.75,
-      midOpacity: 0.45,
-      outerOpacity: 0.18,
-    },
-    torch: { 
-      color: '#FF6347', 
-      glow: '#FF4500', 
-      coreRadius: 80,
-      midRadius: 130,
-      outerRadius: 200,
-      coreOpacity: 0.8,
-      midOpacity: 0.5,
-      outerOpacity: 0.2,
-    },
-    brazier: { 
-      color: '#FF4500', 
-      glow: '#FF6347', 
-      coreRadius: 100,     // 火盆最亮
-      midRadius: 160,
-      outerRadius: 240,
-      coreOpacity: 0.85,
-      midOpacity: 0.55,
-      outerOpacity: 0.22,
-    },
-  }
-  
-  const config = lightConfigs[type] || lightConfigs.candle
-  
-  // 根据全局亮度调整
-  const globalIntensity = Math.max(0.4, intensity) // 最小保持40%亮度
-  
-  // 计算实际半径和透明度
-  const coreR = config.coreRadius * (0.9 + globalIntensity * 0.2)
-  const midR = config.midRadius * (0.9 + globalIntensity * 0.2)
-  const outerR = config.outerRadius * (0.9 + globalIntensity * 0.2)
-  
-  const coreOp = config.coreOpacity * globalIntensity
-  const midOp = config.midOpacity * globalIntensity
-  const outerOp = config.outerOpacity * globalIntensity
-  
-  // 创建多层光晕效果
-  const createGlowStyle = (radius, opacity, color) => ({
-    position: 'absolute',
-    left: x * TILE_SIZE + TILE_SIZE/2 - radius,
-    top: y * TILE_SIZE + TILE_SIZE/2 - radius,
-    width: radius * 2,
-    height: radius * 2,
-    borderRadius: '50%',
-    background: `radial-gradient(circle, ${color}${Math.floor(opacity * 255).toString(16).padStart(2, '0')} 0%, transparent 70%)`,
-    pointerEvents: 'none',
-    mixBlendMode: 'screen',
-  })
-  
-  return (
-    <>
-      {/* 外层微亮 - 5格范围 */}
-      <div style={{
-        ...createGlowStyle(outerR, outerOp, config.color),
-        zIndex: 12,
-      }} />
-      
-      {/* 中层中亮 - 3格范围 */}
-      <div style={{
-        ...createGlowStyle(midR, midOp, config.glow),
-        zIndex: 13,
-      }} />
-      
-      {/* 内层高亮 - 中心 */}
-      <div style={{
-        ...createGlowStyle(coreR, coreOp, config.glow),
-        zIndex: 14,
-        boxShadow: `0 0 ${40 * globalIntensity}px ${20 * globalIntensity}px ${config.glow}40`,
-      }} />
-      
-      {/* 光源本体 */}
-      <div style={{
-        position: 'absolute',
-        left: x * TILE_SIZE + (TILE_SIZE - 20) / 2,
-        top: y * TILE_SIZE + (TILE_SIZE - 20) / 2,
-        width: 20,
-        height: 20,
-        zIndex: 16,
-      }}>
-        {type === 'candle' && (
-          <>
-            <div style={{
-              width: 12,
-              height: 20,
-              background: '#8B7355',
-              borderRadius: 2,
-              margin: '0 auto',
-            }} />
-            <div style={{
-              width: 10,
-              height: 12,
-              background: 'radial-gradient(circle at 30% 30%, #FFF8DC, #FFD700)',
-              borderRadius: '50%',
-              margin: '-18px auto 0',
-              boxShadow: `0 0 ${25 * globalIntensity}px ${15 * globalIntensity}px #FFA500, 0 0 ${50 * globalIntensity}px ${25 * globalIntensity}px #FF8C0060`,
-              animation: 'flicker 0.5s infinite alternate',
-              opacity: globalIntensity,
-            }} />
-          </>
-        )}
-        {type === 'lantern' && (
-          <>
-            <div style={{
-              width: 18,
-              height: 22,
-              background: '#8B4513',
-              borderRadius: 4,
-              margin: '0 auto',
-              border: '2px solid #DAA520',
-            }} />
-            <div style={{
-              position: 'absolute',
-              top: 3,
-              left: 5,
-              width: 14,
-              height: 16,
-              background: 'radial-gradient(circle at 40% 40%, #FFEB3B, #FFA500)',
-              borderRadius: 2,
-              boxShadow: `0 0 ${30 * globalIntensity}px ${18 * globalIntensity}px #FF8C00, 0 0 ${60 * globalIntensity}px ${30 * globalIntensity}px #FFA50050`,
-              opacity: globalIntensity,
-              animation: 'glow 1.5s infinite alternate',
-            }} />
-          </>
-        )}
-        {type === 'torch' && (
-          <>
-            <div style={{
-              width: 6,
-              height: 20,
-              background: '#654321',
-              margin: '0 auto',
-              borderRadius: 2,
-            }} />
-            <div style={{
-              width: 14,
-              height: 20,
-              background: 'radial-gradient(circle at 35% 35%, #FFD700, #FF6347, #FF4500)',
-              borderRadius: '50% 50% 50% 50% / 60% 60% 40% 40%',
-              margin: '-18px auto 0',
-              boxShadow: `0 0 ${35 * globalIntensity}px ${20 * globalIntensity}px #FF6347, 0 0 ${70 * globalIntensity}px ${35 * globalIntensity}px #FF450060, 0 -8px ${15 * globalIntensity}px #FFD700`,
-              animation: 'flame 0.25s infinite alternate',
-              opacity: globalIntensity,
-            }} />
-          </>
-        )}
-        {type === 'brazier' && (
-          <>
-            <div style={{
-              width: 28,
-              height: 18,
-              background: '#4a3728',
-              borderRadius: '50%',
-              margin: '4px auto 0',
-              border: '3px solid #654321',
-            }} />
-            <div style={{
-              width: 22,
-              height: 16,
-              background: 'radial-gradient(circle at 40% 35%, #FFEB3B, #FF6347, #FF4500, #8B0000)',
-              borderRadius: '50%',
-              margin: '-18px auto 0',
-              boxShadow: `0 0 ${45 * globalIntensity}px ${25 * globalIntensity}px #FF4500, 0 0 ${90 * globalIntensity}px ${45 * globalIntensity}px #FF634760, 0 -10px ${20 * globalIntensity}px #FF6347`,
-              animation: 'flame 0.35s infinite alternate',
-              opacity: globalIntensity,
-            }} />
-          </>
-        )}
-      </div>
-    </>
-  )
-}
-
 // 统计项组件
 function StatItem({ label, value, unit }) {
   return (
@@ -423,8 +217,248 @@ function StatItem({ label, value, unit }) {
   )
 }
 
+// 消息对话框组件
+function MessageDialog({ official, onClose, onSendMessage, messages }) {
+  const [inputMessage, setInputMessage] = useState('')
+  
+  const handleSend = () => {
+    if (inputMessage.trim()) {
+      onSendMessage(inputMessage.trim())
+      setInputMessage('')
+    }
+  }
+  
+  return (
+    <>
+      <div onClick={onClose} style={{
+        position: 'fixed',
+        top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.7)',
+        zIndex: 210,
+      }} />
+      
+      <div style={{
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: 380,
+        background: 'linear-gradient(180deg, #2a1810 0%, #1a0f0a 100%)',
+        border: '3px solid #8b7355',
+        borderRadius: 12,
+        padding: 20,
+        zIndex: 211,
+        boxShadow: '0 0 40px rgba(0,0,0,0.8)',
+      }}>
+        <button onClick={onClose} style={{
+          position: 'absolute',
+          top: 10, right: 10,
+          background: 'transparent',
+          border: '1px solid #8b7355',
+          borderRadius: 4,
+          color: '#8b7355',
+          width: 28, height: 28,
+          cursor: 'pointer',
+          fontSize: 16,
+        }}>×</button>
+        
+        <h3 style={{ color: '#FFD700', margin: '0 0 16px', fontSize: 18 }}>
+          💬 与 {official.name} 对话
+        </h3>
+        
+        {/* 消息历史 */}
+        <div style={{
+          height: 200,
+          background: 'rgba(0,0,0,0.3)',
+          borderRadius: 8,
+          padding: 12,
+          overflowY: 'auto',
+          marginBottom: 12,
+          border: '1px solid #3d2817',
+        }}>
+          {messages.length === 0 ? (
+            <div style={{ color: '#666', textAlign: 'center', paddingTop: 80 }}>
+              暂无消息，开始对话吧
+            </div>
+          ) : (
+            messages.map((msg, i) => (
+              <div key={i} style={{
+                marginBottom: 10,
+                textAlign: msg.from === 'me' ? 'right' : 'left',
+              }}>
+                <div style={{
+                  display: 'inline-block',
+                  maxWidth: '80%',
+                  padding: '8px 12px',
+                  borderRadius: 12,
+                  background: msg.from === 'me' ? '#2d5a3d' : '#3d2817',
+                  color: '#fff',
+                  fontSize: 12,
+                  wordBreak: 'break-word',
+                }}>
+                  {msg.text}
+                </div>
+                <div style={{
+                  fontSize: 10,
+                  color: '#666',
+                  marginTop: 2,
+                }}>
+                  {msg.time}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        
+        {/* 输入框 */}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            type="text"
+            value={inputMessage}
+            onChange={(e) => setInputMessage(e.target.value)}
+            onKeyPress={(e) => e.key === 'Enter' && handleSend()}
+            placeholder="输入消息..."
+            style={{
+              flex: 1,
+              padding: '10px 12px',
+              background: '#1a0f0a',
+              border: '1px solid #8b7355',
+              borderRadius: 6,
+              color: '#fff',
+              fontSize: 13,
+              outline: 'none',
+            }}
+          />
+          <button
+            onClick={handleSend}
+            style={{
+              padding: '10px 16px',
+              background: '#8b4513',
+              border: 'none',
+              borderRadius: 6,
+              color: '#fff',
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            发送
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+// 任务分配对话框
+function TaskAssignDialog({ official, onClose, onAssignTask }) {
+  const [selectedTask, setSelectedTask] = useState(null)
+  
+  return (
+    <>
+      <div onClick={onClose} style={{
+        position: 'fixed',
+        top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.7)',
+        zIndex: 210,
+      }} />
+      
+      <div style={{
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: 400,
+        maxHeight: '80vh',
+        background: 'linear-gradient(180deg, #2a1810 0%, #1a0f0a 100%)',
+        border: '3px solid #8b7355',
+        borderRadius: 12,
+        padding: 20,
+        zIndex: 211,
+        boxShadow: '0 0 40px rgba(0,0,0,0.8)',
+        display: 'flex',
+        flexDirection: 'column',
+      }}>
+        <button onClick={onClose} style={{
+          position: 'absolute',
+          top: 10, right: 10,
+          background: 'transparent',
+          border: '1px solid #8b7355',
+          borderRadius: 4,
+          color: '#8b7355',
+          width: 28, height: 28,
+          cursor: 'pointer',
+          fontSize: 16,
+        }}>×</button>
+        
+        <h3 style={{ color: '#FFD700', margin: '0 0 16px', fontSize: 18 }}>
+          📋 分配任务给 {official.name}
+        </h3>
+        
+        <div style={{
+          flex: 1,
+          overflowY: 'auto',
+          marginBottom: 16,
+        }}>
+          {UNASSIGNED_TASKS.map((task) => {
+            const priority = PRIORITY_CONFIG[task.priority]
+            return (
+              <div
+                key={task.id}
+                onClick={() => setSelectedTask(task)}
+                style={{
+                  padding: 12,
+                  marginBottom: 8,
+                  background: selectedTask?.id === task.id ? '#2a1810' : 'rgba(0,0,0,0.2)',
+                  border: selectedTask?.id === task.id ? '2px solid #FFD700' : '1px solid #3d2817',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#d4a574', fontSize: 14, fontWeight: 'bold' }}>{task.name}</span>
+                  <span style={{
+                    padding: '2px 8px',
+                    borderRadius: 4,
+                    fontSize: 10,
+                    background: priority.bg,
+                    color: priority.color,
+                  }}>{priority.label}</span>
+                </div>
+                <div style={{ color: '#8b7355', fontSize: 11, marginTop: 4 }}>{task.description}</div>
+                <div style={{ color: '#666', fontSize: 10, marginTop: 4 }}>截止: {task.deadline}</div>
+              </div>
+            )
+          })}
+        </div>
+        
+        <button
+          onClick={() => {
+            if (selectedTask) {
+              onAssignTask(selectedTask)
+              onClose()
+            }
+          }}
+          disabled={!selectedTask}
+          style={{
+            padding: '12px',
+            background: selectedTask ? '#2d5a3d' : '#333',
+            border: 'none',
+            borderRadius: 6,
+            color: selectedTask ? '#fff' : '#666',
+            fontSize: 14,
+            cursor: selectedTask ? 'pointer' : 'not-allowed',
+          }}
+        >
+          {selectedTask ? `分配任务: ${selectedTask.name}` : '请选择任务'}
+        </button>
+      </div>
+    </>
+  )
+}
+
 // 官员详情面板组件
-function OfficialDetailPanel({ official, onClose, allOfficials }) {
+function OfficialDetailPanel({ official, onClose, allOfficials, onSendMessageClick, onAssignTaskClick }) {
   if (!official) return null
   
   const role = ROLE_MAP[official.id]
@@ -437,15 +471,12 @@ function OfficialDetailPanel({ official, onClose, allOfficials }) {
   
   return (
     <>
-      <div 
-        onClick={onClose}
-        style={{
-          position: 'fixed',
-          top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.7)',
-          zIndex: 200,
-        }}
-      />
+      <div onClick={onClose} style={{
+        position: 'fixed',
+        top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.7)',
+        zIndex: 200,
+      }} />
       
       <div style={{
         position: 'fixed',
@@ -461,22 +492,17 @@ function OfficialDetailPanel({ official, onClose, allOfficials }) {
         boxShadow: '0 0 40px rgba(0,0,0,0.8), 0 0 20px rgba(255,215,0,0.2)',
         animation: 'panelIn 0.3s ease-out'
       }}>
-        <button
-          onClick={onClose}
-          style={{
-            position: 'absolute',
-            top: 10,
-            right: 10,
-            background: 'transparent',
-            border: '1px solid #8b7355',
-            borderRadius: 4,
-            color: '#8b7355',
-            width: 28,
-            height: 28,
-            cursor: 'pointer',
-            fontSize: 16,
-          }}
-        >×</button>
+        <button onClick={onClose} style={{
+          position: 'absolute',
+          top: 10, right: 10,
+          background: 'transparent',
+          border: '1px solid #8b7355',
+          borderRadius: 4,
+          color: '#8b7355',
+          width: 28, height: 28,
+          cursor: 'pointer',
+          fontSize: 16,
+        }}>×</button>
         
         <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
           <div style={{
@@ -592,7 +618,7 @@ function OfficialDetailPanel({ official, onClose, allOfficials }) {
         )}
         
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button style={{
+          <button onClick={onSendMessageClick} style={{
             flex: 1,
             padding: '8px 12px',
             background: '#8b4513',
@@ -602,7 +628,7 @@ function OfficialDetailPanel({ official, onClose, allOfficials }) {
             fontSize: 12,
             cursor: 'pointer'
           }}>💬 发送消息</button>
-          <button style={{
+          <button onClick={onAssignTaskClick} style={{
             flex: 1,
             padding: '8px 12px',
             background: '#2d5a3d',
@@ -621,6 +647,150 @@ function OfficialDetailPanel({ official, onClose, allOfficials }) {
           100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
         }
       `}</style>
+    </>
+  )
+}
+
+// 光源组件
+function LightSource({ type, x, y, intensity }) {
+  if (intensity <= 0) return null
+  
+  const lightConfigs = {
+    candle: { 
+      color: '#FFD700', 
+      glow: '#FFA500', 
+      coreRadius: 60,
+      midRadius: 100,
+      outerRadius: 160,
+      coreOpacity: 0.7,
+      midOpacity: 0.4,
+      outerOpacity: 0.15,
+    },
+    lantern: { 
+      color: '#FFA500', 
+      glow: '#FF8C00', 
+      coreRadius: 70,
+      midRadius: 120,
+      outerRadius: 180,
+      coreOpacity: 0.75,
+      midOpacity: 0.45,
+      outerOpacity: 0.18,
+    },
+    torch: { 
+      color: '#FF6347', 
+      glow: '#FF4500', 
+      coreRadius: 80,
+      midRadius: 130,
+      outerRadius: 200,
+      coreOpacity: 0.8,
+      midOpacity: 0.5,
+      outerOpacity: 0.2,
+    },
+    brazier: { 
+      color: '#FF4500', 
+      glow: '#FF6347', 
+      coreRadius: 100,
+      midRadius: 160,
+      outerRadius: 240,
+      coreOpacity: 0.85,
+      midOpacity: 0.55,
+      outerOpacity: 0.22,
+    },
+  }
+  
+  const config = lightConfigs[type] || lightConfigs.candle
+  const globalIntensity = Math.max(0.4, intensity)
+  
+  const coreR = config.coreRadius * (0.9 + globalIntensity * 0.2)
+  const midR = config.midRadius * (0.9 + globalIntensity * 0.2)
+  const outerR = config.outerRadius * (0.9 + globalIntensity * 0.2)
+  
+  const coreOp = config.coreOpacity * globalIntensity
+  const midOp = config.midOpacity * globalIntensity
+  const outerOp = config.outerOpacity * globalIntensity
+  
+  const createGlowStyle = (radius, opacity, color) => ({
+    position: 'absolute',
+    left: x * TILE_SIZE + TILE_SIZE/2 - radius,
+    top: y * TILE_SIZE + TILE_SIZE/2 - radius,
+    width: radius * 2,
+    height: radius * 2,
+    borderRadius: '50%',
+    background: `radial-gradient(circle, ${color}${Math.floor(opacity * 255).toString(16).padStart(2, '0')} 0%, transparent 70%)`,
+    pointerEvents: 'none',
+    mixBlendMode: 'screen',
+  })
+  
+  return (
+    <>
+      <div style={{...createGlowStyle(outerR, outerOp, config.color), zIndex: 12}} />
+      <div style={{...createGlowStyle(midR, midOp, config.glow), zIndex: 13}} />
+      <div style={{...createGlowStyle(coreR, coreOp, config.glow), zIndex: 14, boxShadow: `0 0 ${40 * globalIntensity}px ${20 * globalIntensity}px ${config.glow}40`}} />
+      
+      <div style={{
+        position: 'absolute',
+        left: x * TILE_SIZE + (TILE_SIZE - 20) / 2,
+        top: y * TILE_SIZE + (TILE_SIZE - 20) / 2,
+        width: 20, height: 20,
+        zIndex: 16,
+      }}>
+        {type === 'candle' && (
+          <>
+            <div style={{ width: 12, height: 20, background: '#8B7355', borderRadius: 2, margin: '0 auto' }} />
+            <div style={{
+              width: 10, height: 12,
+              background: 'radial-gradient(circle at 30% 30%, #FFF8DC, #FFD700)',
+              borderRadius: '50%',
+              margin: '-18px auto 0',
+              boxShadow: `0 0 ${25 * globalIntensity}px ${15 * globalIntensity}px #FFA500, 0 0 ${50 * globalIntensity}px ${25 * globalIntensity}px #FF8C0060`,
+              animation: 'flicker 0.5s infinite alternate',
+              opacity: globalIntensity,
+            }} />
+          </>
+        )}
+        {type === 'lantern' && (
+          <>
+            <div style={{ width: 18, height: 22, background: '#8B4513', borderRadius: 4, margin: '0 auto', border: '2px solid #DAA520' }} />
+            <div style={{
+              position: 'absolute', top: 3, left: 5,
+              width: 14, height: 16,
+              background: 'radial-gradient(circle at 40% 40%, #FFEB3B, #FFA500)',
+              borderRadius: 2,
+              boxShadow: `0 0 ${30 * globalIntensity}px ${18 * globalIntensity}px #FF8C00, 0 0 ${60 * globalIntensity}px ${30 * globalIntensity}px #FFA50050`,
+              opacity: globalIntensity,
+              animation: 'glow 1.5s infinite alternate',
+            }} />
+          </>
+        )}
+        {type === 'torch' && (
+          <>
+            <div style={{ width: 6, height: 20, background: '#654321', margin: '0 auto', borderRadius: 2 }} />
+            <div style={{
+              width: 14, height: 20,
+              background: 'radial-gradient(circle at 35% 35%, #FFD700, #FF6347, #FF4500)',
+              borderRadius: '50% 50% 50% 50% / 60% 60% 40% 40%',
+              margin: '-18px auto 0',
+              boxShadow: `0 0 ${35 * globalIntensity}px ${20 * globalIntensity}px #FF6347, 0 0 ${70 * globalIntensity}px ${35 * globalIntensity}px #FF450060, 0 -8px ${15 * globalIntensity}px #FFD700`,
+              animation: 'flame 0.25s infinite alternate',
+              opacity: globalIntensity,
+            }} />
+          </>
+        )}
+        {type === 'brazier' && (
+          <>
+            <div style={{ width: 28, height: 18, background: '#4a3728', borderRadius: '50%', margin: '4px auto 0', border: '3px solid #654321' }} />
+            <div style={{
+              width: 22, height: 16,
+              background: 'radial-gradient(circle at 40% 35%, #FFEB3B, #FF6347, #FF4500, #8B0000)',
+              borderRadius: '50%',
+              margin: '-18px auto 0',
+              boxShadow: `0 0 ${45 * globalIntensity}px ${25 * globalIntensity}px #FF4500, 0 0 ${90 * globalIntensity}px ${45 * globalIntensity}px #FF634760, 0 -10px ${20 * globalIntensity}px #FF6347`,
+              animation: 'flame 0.35s infinite alternate',
+              opacity: globalIntensity,
+            }} />
+          </>
+        )}
+      </div>
     </>
   )
 }
@@ -713,24 +883,6 @@ function Decoration({ type, x, y }) {
     </div>
   )
   
-  const renderCandle = () => (
-    <div style={{ position: 'absolute', left: x * TILE_SIZE, top: y * TILE_SIZE }}>
-      <div style={{ width: 16, height: 40, background: '#8B7355', borderRadius: '2px', position: 'relative' }}>
-        <div style={{ 
-          position: 'absolute', 
-          width: 12, 
-          height: 12, 
-          background: '#FFD700', 
-          left: 2, 
-          top: -8, 
-          borderRadius: '50%', 
-          boxShadow: '0 0 10px #FFD700',
-          animation: 'flicker 0.5s infinite alternate'
-        }} />
-      </div>
-    </div>
-  )
-  
   const renderPillar = () => (
     <div style={{ position: 'absolute', left: x * TILE_SIZE, top: y * TILE_SIZE }}>
       <div style={{ width: 32, height: 200, background: 'linear-gradient(90deg, #8B7355, #D4A574, #8B7355)', borderRadius: '4px' }}>
@@ -755,13 +907,70 @@ function Decoration({ type, x, y }) {
     bookshelf: renderBookshelf,
     weaponRack: renderWeaponRack,
     bed: renderBed,
-    candle: renderCandle,
     pillar: renderPillar,
     dummy: renderTrainingDummy,
   }
   
   const Component = items[type]
   return Component ? <Component /> : null
+}
+
+// 任务列表边栏组件
+function TaskSidebar({ onAssignTask }) {
+  return (
+    <div style={{
+      width: 280,
+      background: '#1a0f0a',
+      borderLeft: '2px solid #8b7355',
+      padding: 16,
+      overflowY: 'auto',
+    }}>
+      <h3 style={{ 
+        color: '#FFD700', 
+        borderBottom: '2px solid #8b7355', 
+        paddingBottom: 8, 
+        margin: '0 0 12px',
+        fontSize: 18,
+      }}>
+        📋 未分配任务
+      </h3>
+      
+      {UNASSIGNED_TASKS.map((task) => {
+        const priority = PRIORITY_CONFIG[task.priority]
+        return (
+          <div
+            key={task.id}
+            style={{
+              padding: 12,
+              marginBottom: 10,
+              background: 'rgba(0,0,0,0.3)',
+              border: '1px solid #3d2817',
+              borderRadius: 8,
+              cursor: 'pointer',
+              transition: 'all 0.2s',
+            }}
+            onClick={() => onAssignTask && onAssignTask(task)}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <span style={{ color: '#d4a574', fontSize: 13, fontWeight: 'bold' }}>{task.name}</span>
+              <span style={{
+                padding: '2px 8px',
+                borderRadius: 4,
+                fontSize: 10,
+                background: priority.bg,
+                color: priority.color,
+              }}>{priority.label}</span>
+            </div>
+            <div style={{ color: '#8b7355', fontSize: 11, marginBottom: 4 }}>{task.description}</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ color: '#666', fontSize: 10 }}>截止: {task.deadline}</span>
+              <span style={{ color: '#FFD700', fontSize: 10 }}>点击分配 →</span>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 export default function CourtSceneV2() {
@@ -787,6 +996,12 @@ export default function CourtSceneV2() {
   const [detailOfficial, setDetailOfficial] = useState(null)
   const [reportingOfficial, setReportingOfficial] = useState(null)
   const [lightIntensity, setLightIntensity] = useState(0)
+  const [sidebarTab, setSidebarTab] = useState('officials') // 'officials' | 'tasks'
+  
+  // 消息和任务分配状态
+  const [messageDialogOpen, setMessageDialogOpen] = useState(false)
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false)
+  const [messages, setMessages] = useState({}) // { officialId: [{from, text, time}] }
   
   // 更新光源亮度
   useEffect(() => {
@@ -797,7 +1012,7 @@ export default function CourtSceneV2() {
     }
     
     updateLights()
-    const interval = setInterval(updateLights, 60000) // 每分钟更新
+    const interval = setInterval(updateLights, 60000)
     return () => clearInterval(interval)
   }, [])
   
@@ -907,6 +1122,42 @@ export default function CourtSceneV2() {
     return () => window.removeEventListener('keydown', handleKey)
   }, [selected])
 
+  // 发送消息
+  const handleSendMessage = (text) => {
+    if (!detailOfficial) return
+    const now = new Date()
+    const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
+    
+    setMessages(prev => ({
+      ...prev,
+      [detailOfficial.id]: [
+        ...(prev[detailOfficial.id] || []),
+        { from: 'me', text, time: timeStr }
+      ]
+    }))
+  }
+  
+  // 分配任务
+  const handleAssignTask = (task) => {
+    if (!detailOfficial) return
+    
+    // 更新官员的任务
+    setCharacters(prev => prev.map(char => {
+      if (char.id !== detailOfficial.id) return char
+      return {
+        ...char,
+        task: task.name,
+        status: 'working',
+        history: [...char.history, `接受任务: ${task.name}`]
+      }
+    }))
+    
+    // 关闭对话框
+    setTaskDialogOpen(false)
+    setDetailOfficial(null)
+    setReportingOfficial(null)
+  }
+
   const decorations = [
     { type: 'throne', x: 6, y: 2 },
     { type: 'desk', x: 4, y: 6 },
@@ -972,7 +1223,7 @@ export default function CourtSceneV2() {
               <Decoration key={i} {...item} />
             ))}
             
-            {/* 光源 - 夜间效果 */}
+            {/* 光源 */}
             {LIGHT_SOURCES.map((light, i) => (
               <LightSource 
                 key={i} 
@@ -1061,7 +1312,7 @@ export default function CourtSceneV2() {
           </div>
         </DayNightCycle>
         
-        {/* 光源状态指示 */}
+        {/* 操作提示 */}
         <div style={{
           position: 'absolute',
           bottom: 10,
@@ -1090,77 +1341,122 @@ export default function CourtSceneV2() {
         </div>
       </div>
       
-      {/* 侧边栏 */}
+      {/* 边栏标签切换 */}
       <div style={{
         width: 280,
         background: '#1a0f0a',
         borderLeft: '2px solid #8b7355',
-        padding: 16,
-        overflowY: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
       }}>
-        <h3 style={{ 
-          color: '#FFD700', 
-          borderBottom: '2px solid #8b7355', 
-          paddingBottom: 8, 
-          margin: '0 0 12px',
-          fontSize: 18,
+        {/* 标签页头 */}
+        <div style={{
+          display: 'flex',
+          borderBottom: '2px solid #8b7355',
         }}>
-          朝廷百官
-        </h3>
+          <button
+            onClick={() => setSidebarTab('officials')}
+            style={{
+              flex: 1,
+              padding: '12px 8px',
+              background: sidebarTab === 'officials' ? '#2a1810' : '#1a0f0a',
+              border: 'none',
+              borderBottom: sidebarTab === 'officials' ? '3px solid #FFD700' : '3px solid transparent',
+              color: sidebarTab === 'officials' ? '#FFD700' : '#8b7355',
+              fontSize: 13,
+              cursor: 'pointer',
+              fontWeight: sidebarTab === 'officials' ? 'bold' : 'normal',
+            }}
+          >
+            👥 百官
+          </button>
+          <button
+            onClick={() => setSidebarTab('tasks')}
+            style={{
+              flex: 1,
+              padding: '12px 8px',
+              background: sidebarTab === 'tasks' ? '#2a1810' : '#1a0f0a',
+              border: 'none',
+              borderBottom: sidebarTab === 'tasks' ? '3px solid #FFD700' : '3px solid transparent',
+              color: sidebarTab === 'tasks' ? '#FFD700' : '#8b7355',
+              fontSize: 13,
+              cursor: 'pointer',
+              fontWeight: sidebarTab === 'tasks' ? 'bold' : 'normal',
+            }}
+          >
+            📋 任务 ({UNASSIGNED_TASKS.length})
+          </button>
+        </div>
         
-        {characters.map(char => {
-          const role = ROLE_MAP[char.id]
-          const status = STATUS_CONFIG[char.status]
-          const zone = getZoneAt(char.x, char.y)
-          const isSelected = selected?.id === char.id
-          const isReporting = reportingOfficial?.id === char.id
-          const officialType = CIVIL_MILITARY_MAP[char.id] || 'civil'
-          
-          return (
-            <div
-              key={char.id}
-              onClick={() => {
-                setSelected(char)
-                setDetailOfficial(char)
-                setReportingOfficial(char)
-              }}
-              style={{
-                padding: 10,
-                marginTop: 8,
-                background: isSelected ? '#2a1810' : 'rgba(42,24,16,0.5)',
-                borderRadius: 6,
-                cursor: 'pointer',
-                border: isSelected ? '2px solid #FFD700' : isReporting ? '2px solid #4ade80' : '1px solid #8b7355',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <PixelSprite
-                  role={role}
-                  direction="front"
-                  status={char.status}
-                  style={{ transform: 'scale(0.5)', transformOrigin: 'left top' }}
-                />
-                <div style={{ flex: 1, minWidth: 0, marginLeft: 20 }}>
-                  <div style={{ color: '#FFD700', fontSize: 14, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>
-                    {char.name}
-                    {isReporting && <span style={{ fontSize: 10, color: '#4ade80' }}>📋汇报</span>}
+        {/* 边栏内容 */}
+        <div style={{ flex: 1, overflow: 'hidden' }}>
+          {sidebarTab === 'officials' ? (
+            <div style={{ height: '100%', overflowY: 'auto', padding: 16 }}>
+              {characters.map(char => {
+                const role = ROLE_MAP[char.id]
+                const status = STATUS_CONFIG[char.status]
+                const zone = getZoneAt(char.x, char.y)
+                const isSelected = selected?.id === char.id
+                const isReporting = reportingOfficial?.id === char.id
+                const officialType = CIVIL_MILITARY_MAP[char.id] || 'civil'
+                
+                return (
+                  <div
+                    key={char.id}
+                    onClick={() => {
+                      setSelected(char)
+                      setDetailOfficial(char)
+                      setReportingOfficial(char)
+                    }}
+                    style={{
+                      padding: 10,
+                      marginBottom: 8,
+                      background: isSelected ? '#2a1810' : 'rgba(42,24,16,0.5)',
+                      borderRadius: 6,
+                      cursor: 'pointer',
+                      border: isSelected ? '2px solid #FFD700' : isReporting ? '2px solid #4ade80' : '1px solid #8b7355',
+                      transition: 'all 0.2s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <PixelSprite
+                        role={role}
+                        direction="front"
+                        status={char.status}
+                        style={{ transform: 'scale(0.5)', transformOrigin: 'left top' }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0, marginLeft: 20 }}>
+                        <div style={{ color: '#FFD700', fontSize: 14, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          {char.name}
+                          {isReporting && <span style={{ fontSize: 10, color: '#4ade80' }}>📋汇报</span>}
+                        </div>
+                        <div style={{ color: '#8b7355', fontSize: 10 }}>{char.title}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
+                          <span style={{ color: status.color, fontSize: 10 }}>● {status.label}</span>
+                          <span style={{ color: '#666', fontSize: 9 }}>
+                            {officialType === 'civil' ? '📜文' : '⚔️武'}
+                          </span>
+                        </div>
+                        <div style={{ color: '#666', fontSize: 9, marginTop: 2 }}>
+                          📍 {zone?.name || '走廊'}
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ color: '#8b7355', fontSize: 10 }}>{char.title}</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                    <span style={{ color: status.color, fontSize: 10 }}>● {status.label}</span>
-                    <span style={{ color: '#666', fontSize: 9 }}>
-                      {officialType === 'civil' ? '📜文' : '⚔️武'}
-                    </span>
-                  </div>
-                  <div style={{ color: '#666', fontSize: 9, marginTop: 2 }}>
-                    📍 {zone?.name || '走廊'}
-                  </div>
-                </div>
-              </div>
+                )
+              })}
             </div>
-          )
-        })}
+          ) : (
+            <TaskSidebar onAssignTask={(task) => {
+              // 如果选中了官员，直接分配
+              if (selected) {
+                handleAssignTask(task)
+              } else {
+                alert('请先点击选择一个官员，再分配任务')
+              }
+            }} />
+          )}
+        </div>
       </div>
       
       {/* 详情面板 */}
@@ -1172,6 +1468,27 @@ export default function CourtSceneV2() {
             setReportingOfficial(null)
           }}
           allOfficials={characters}
+          onSendMessageClick={() => setMessageDialogOpen(true)}
+          onAssignTaskClick={() => setTaskDialogOpen(true)}
+        />
+      )}
+      
+      {/* 消息对话框 */}
+      {messageDialogOpen && detailOfficial && (
+        <MessageDialog
+          official={detailOfficial}
+          onClose={() => setMessageDialogOpen(false)}
+          onSendMessage={handleSendMessage}
+          messages={messages[detailOfficial.id] || []}
+        />
+      )}
+      
+      {/* 任务分配对话框 */}
+      {taskDialogOpen && detailOfficial && (
+        <TaskAssignDialog
+          official={detailOfficial}
+          onClose={() => setTaskDialogOpen(false)}
+          onAssignTask={handleAssignTask}
         />
       )}
 

@@ -113,3 +113,49 @@ export const ROOMS = [
   { key: 'idle',    title: '演武场', icon: '⚔️', statusFilter: ['idle']    },
   { key: 'offline', title: '告假',   icon: '💤', statusFilter: ['offline'] },
 ]
+
+// 未分配任务列表
+export const UNASSIGNED_TASKS = [
+  {
+    id: 'task-1',
+    name: '优化像素精灵动画性能',
+    priority: 'high',
+    deadline: '2026-03-12',
+    description: '减少重绘次数，提升帧率',
+  },
+  {
+    id: 'task-2',
+    name: '添加音效系统',
+    priority: 'medium',
+    deadline: '2026-03-15',
+    description: ' footsteps、环境音、交互音效',
+  },
+  {
+    id: 'task-3',
+    name: '实现多语言支持',
+    priority: 'low',
+    deadline: '2026-03-20',
+    description: '支持中英文切换',
+  },
+  {
+    id: 'task-4',
+    name: '修复移动端适配问题',
+    priority: 'high',
+    deadline: '2026-03-11',
+    description: '触摸事件、响应式布局',
+  },
+  {
+    id: 'task-5',
+    name: '添加数据导出功能',
+    priority: 'medium',
+    deadline: '2026-03-18',
+    description: '导出工作日志和统计数据',
+  },
+]
+
+// 优先级配置
+export const PRIORITY_CONFIG = {
+  high: { label: '紧急', color: '#f87171', bg: '#7f1d1d' },
+  medium: { label: '重要', color: '#facc15', bg: '#713f12' },
+  low: { label: '普通', color: '#4ade80', bg: '#14532d' },
+}
