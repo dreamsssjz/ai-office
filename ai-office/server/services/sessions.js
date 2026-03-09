@@ -1,136 +1,231 @@
 // server/services/sessions.js
-// Fetches employee data from OpenClaw sessions CLI.
-// Falls back to mock data if CLI is unavailable.
+// Fetches employee data from OpenClaw Gateway WebSocket.
+// Falls back to mock data if gateway is unavailable.
 
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { WebSocket } from 'ws'
+import {
+  OC_GATEWAY_URL,
+  OC_AUTH_TOKEN,
+  AGENT_PROFILES,
+  STATUS_THRESHOLDS,
+  MEETING_KEYWORDS,
+} from '../config.js'
 
-const execFileAsync = promisify(execFile)
+// ── Mock fallback ─────────────────────────────────────────────────────────────
 
-// ── Mock fallback (mirrors src/data.js) ──────────────────────────────────────
-const MOCK_EMPLOYEES = [
+const MOCK_SESSIONS = [
   {
-    id: 'xiaoshuai',
-    name: '小帅',
-    emoji: '🧠',
-    role: '主控助手',
-    status: 'working',
-    task: '正在处理用户请求：AI办公室可视化界面开发',
-    startTime: Date.now() - 1000 * 60 * 42,
-    history: ['协调前端开发任务', '分配项目模块', '审查技术方案'],
+    key: 'agent:main:feishu:direct:ou_b587e7d22599298b168f684082bc8023',
+    agentId: 'main',
+    channel: 'feishu',
+    model: 'claude-sonnet-4-6',
+    tokenUsage: { used: 42000, limit: 200000, pct: 21 },
+    lastActiveAt: Date.now() - 1000 * 60 * 2,
+    status: 'active',
+    currentTask: '正在处理用户请求：AI办公室可视化界面开发',
   },
   {
-    id: 'agent-frontend',
-    name: '小前',
-    emoji: '🎨',
-    role: '前端助手',
-    status: 'working',
-    task: '重构 AI Office 像素风 UI 组件',
-    startTime: Date.now() - 1000 * 60 * 18,
-    history: ['搭建 React 基础框架', '配置 Tailwind CSS'],
+    key: 'agent:architect:feishu:direct:ou_b587e7d22599298b168f684082bc8023',
+    agentId: 'architect',
+    channel: 'feishu',
+    model: 'claude-sonnet-4-6',
+    tokenUsage: { used: 18000, limit: 200000, pct: 9 },
+    lastActiveAt: Date.now() - 1000 * 60 * 1,
+    status: 'active',
+    currentTask: '输出架构设计文档 v0.2，补充 RBAC 权限设计',
   },
   {
-    id: 'agent-backend',
-    name: '小后',
-    emoji: '⚙️',
-    role: '后端助手',
-    status: 'working',
-    task: '实现后端 API 服务与 WebSocket 推送',
-    startTime: Date.now() - 1000 * 60 * 10,
-    history: ['设计数据库 schema', '完成 JWT 鉴权模块'],
+    key: 'agent:backend:feishu:direct:ou_b587e7d22599298b168f684082bc8023',
+    agentId: 'backend',
+    channel: 'feishu',
+    model: 'claude-sonnet-4-6',
+    tokenUsage: { used: 9500, limit: 200000, pct: 5 },
+    lastActiveAt: Date.now() - 1000 * 60 * 1,
+    status: 'active',
+    currentTask: '实现后端 RBAC 权限设计与 OpenClaw Sessions 数据对接',
   },
   {
-    id: 'agent-02',
-    name: '小码',
-    emoji: '💻',
-    role: '代码助手',
+    key: 'agent:frontend:feishu:direct:ou_b587e7d22599298b168f684082bc8023',
+    agentId: 'frontend',
+    channel: 'feishu',
+    model: 'claude-sonnet-4-6',
+    tokenUsage: { used: 7200, limit: 200000, pct: 4 },
+    lastActiveAt: Date.now() - 1000 * 60 * 20,
     status: 'idle',
-    task: '等待任务分配',
-    startTime: Date.now() - 1000 * 60 * 120,
-    history: ['完成后端 API 接口文档'],
+    currentTask: '等待后端接口文档，准备对接 API',
   },
   {
-    id: 'agent-03',
-    name: '小研',
-    emoji: '🔍',
-    role: '调研助手',
-    status: 'meeting',
-    task: '与小帅讨论技术方案',
-    startTime: Date.now() - 1000 * 60 * 8,
-    history: ['调研竞品像素风设计', '整理技术选型报告'],
+    key: 'agent:analyst:feishu:direct:ou_b587e7d22599298b168f684082bc8023',
+    agentId: 'analyst',
+    channel: 'feishu',
+    model: 'claude-sonnet-4-6',
+    tokenUsage: { used: 3100, limit: 200000, pct: 2 },
+    lastActiveAt: Date.now() - 1000 * 60 * 3,
+    status: 'active',
+    currentTask: '与小帅讨论技术方案，整理调研报告',
   },
   {
-    id: 'agent-04',
-    name: '小写',
-    emoji: '✍️',
-    role: '文案助手',
-    status: 'idle',
-    task: '无任务',
-    startTime: Date.now() - 1000 * 60 * 200,
-    history: ['撰写产品介绍文案'],
-  },
-  {
-    id: 'agent-05',
-    name: '小安',
-    emoji: '🔒',
-    role: '安全助手',
+    key: 'agent:tester:feishu:direct:ou_b587e7d22599298b168f684082bc8023',
+    agentId: 'tester',
+    channel: 'feishu',
+    model: 'claude-sonnet-4-6',
+    tokenUsage: { used: 0, limit: 200000, pct: 0 },
+    lastActiveAt: Date.now() - 1000 * 60 * 180,
     status: 'offline',
-    task: '—',
-    startTime: null,
-    history: ['完成登录鉴权模块设计'],
+    currentTask: null,
   },
 ]
 
-// ── OpenClaw session → employee status mapping ───────────────────────────────
-const ACTIVITY_THRESHOLD_MS = 5 * 60 * 1000 // 5 min = "working"
+// ── Status mapping ────────────────────────────────────────────────────────────
 
-function mapSessionToEmployee(session) {
-  const lastActive = session.lastMessageAt ? new Date(session.lastMessageAt).getTime() : 0
-  const isRecent = Date.now() - lastActive < ACTIVITY_THRESHOLD_MS
+function mapStatus(session, activeSessions) {
+  const minutesSince = (Date.now() - session.lastActiveAt) / 60000
 
-  let status = 'offline'
-  if (session.active) {
-    status = isRecent ? 'working' : 'idle'
+  if (minutesSince > STATUS_THRESHOLDS.IDLE_WITHIN_MIN) return 'offline'
+
+  if (session.status === 'active' && minutesSince <= STATUS_THRESHOLDS.WORKING_WITHIN_MIN) {
+    // Check for meeting: multiple agents active + task contains meeting keywords
+    const task = (session.currentTask || '').toLowerCase()
+    const isMeetingTask = MEETING_KEYWORDS.some(kw => task.includes(kw))
+    const multipleActive = activeSessions.filter(
+      s => s.status === 'active' &&
+        (Date.now() - s.lastActiveAt) / 60000 <= STATUS_THRESHOLDS.WORKING_WITHIN_MIN
+    ).length >= 2
+
+    if (isMeetingTask && multipleActive) return 'meeting'
+    return 'working'
   }
 
-  // Derive a short display name from label or session key
-  const name = session.label || session.key?.split(':').pop() || session.key
+  return 'idle'
+}
 
-  return {
-    id: session.key,
-    name,
-    emoji: session.emoji || '🤖',
-    role: session.role || 'AI 助手',
+function mapRoomId(status) {
+  const map = { working: 'working', meeting: 'meeting', idle: 'gym', offline: 'offline' }
+  return map[status] || 'offline'
+}
+
+// ── DTO builder ───────────────────────────────────────────────────────────────
+
+/**
+ * Build EmployeeDTO from OCSession + AgentProfile.
+ * @param {object} session - raw OCSession
+ * @param {string} status  - mapped status
+ * @param {'admin'|'guest'} role - viewer role (controls _admin field)
+ */
+function buildEmployee(session, status, role) {
+  const profile = AGENT_PROFILES[session.agentId] || {
+    name: session.agentId,
+    emoji: '🤖',
+    role: 'AI 助手',
+    color: '#6b7280',
+  }
+
+  const dto = {
+    id: session.agentId,
+    name: profile.name,
+    emoji: profile.emoji,
+    role: profile.role,
+    color: profile.color,
     status,
-    task: session.lastMessage || '—',
-    startTime: session.startedAt ? new Date(session.startedAt).getTime() : null,
-    history: session.recentMessages?.slice(0, 5).map(m => m.content?.slice(0, 80)) ?? [],
+    roomId: mapRoomId(status),
+    task: (session.currentTask || '—').slice(0, 100),
+    lastSeen: session.lastActiveAt,
+  }
+
+  // Admin-only fields — stripped at BFF layer, not frontend
+  if (role === 'admin') {
+    dto._admin = {
+      sessionKey: session.key,
+      model: session.model,
+      tokenUsage: session.tokenUsage,
+      channel: session.channel,
+    }
+  }
+
+  return dto
+}
+
+// ── OpenClaw Gateway client ───────────────────────────────────────────────────
+
+let _cachedSessions = null
+let _lastFetch = 0
+const CACHE_TTL_MS = 4000 // slightly under poll interval
+
+async function fetchFromGateway() {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(OC_GATEWAY_URL, {
+      headers: OC_AUTH_TOKEN ? { Authorization: `Bearer ${OC_AUTH_TOKEN}` } : {},
+    })
+    const timer = setTimeout(() => { ws.terminate(); reject(new Error('timeout')) }, 3500)
+
+    ws.once('message', (data) => {
+      clearTimeout(timer)
+      ws.close()
+      try {
+        const parsed = JSON.parse(data.toString())
+        // Gateway may send { sessions: [...] } or directly [...]
+        resolve(Array.isArray(parsed) ? parsed : parsed.sessions ?? [])
+      } catch (e) {
+        reject(e)
+      }
+    })
+
+    ws.once('error', (err) => { clearTimeout(timer); reject(err) })
+  })
+}
+
+let _useMock = null
+
+async function getRawSessions() {
+  if (_useMock === true) return MOCK_SESSIONS
+
+  // Use cache if fresh
+  if (_cachedSessions && Date.now() - _lastFetch < CACHE_TTL_MS) {
+    return _cachedSessions
+  }
+
+  try {
+    const sessions = await fetchFromGateway()
+    if (!Array.isArray(sessions) || sessions.length === 0) throw new Error('empty')
+    _cachedSessions = sessions
+    _lastFetch = Date.now()
+    _useMock = false
+    return sessions
+  } catch {
+    if (_useMock === null) {
+      console.warn('[sessions] OpenClaw Gateway unavailable — using mock data')
+      _useMock = true
+    }
+    return MOCK_SESSIONS
   }
 }
 
-// ── Main fetch function ───────────────────────────────────────────────────────
-let _useMock = null // null = not yet determined
+// ── Public API ────────────────────────────────────────────────────────────────
 
-export async function fetchEmployees() {
-  // If we already know CLI is unavailable, skip the attempt
-  if (_useMock === true) return structuredClone(MOCK_EMPLOYEES)
+/**
+ * Fetch all employees as EmployeeDTO[].
+ * @param {'admin'|'guest'} role - controls presence of _admin fields
+ */
+export async function fetchEmployees(role = 'guest') {
+  const sessions = await getRawSessions()
+  return sessions.map(s => buildEmployee(s, mapStatus(s, sessions), role))
+}
 
-  try {
-    const { stdout } = await execFileAsync('openclaw', ['sessions', 'list', '--json'], {
-      timeout: 4000,
-    })
-    const sessions = JSON.parse(stdout)
-    if (!Array.isArray(sessions) || sessions.length === 0) {
-      _useMock = true
-      return structuredClone(MOCK_EMPLOYEES)
-    }
-    _useMock = false
-    return sessions.map(mapSessionToEmployee)
-  } catch {
-    if (_useMock === null) {
-      console.warn('[sessions] openclaw CLI unavailable — using mock data')
-      _useMock = true
-    }
-    return structuredClone(MOCK_EMPLOYEES)
-  }
+/**
+ * Fetch a single employee by agentId.
+ * Returns null if not found.
+ */
+export async function fetchEmployee(agentId, role = 'guest') {
+  const sessions = await getRawSessions()
+  const session = sessions.find(s => s.agentId === agentId)
+  if (!session) return null
+  return buildEmployee(session, mapStatus(session, sessions), role)
+}
+
+/**
+ * Force-invalidate the session cache (admin refresh action).
+ */
+export function invalidateCache() {
+  _cachedSessions = null
+  _lastFetch = 0
 }
