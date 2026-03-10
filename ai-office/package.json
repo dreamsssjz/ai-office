@@ -1,13 +1,17 @@
 {
   "name": "ai-office",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sync": "bash sync-status.sh",
+    "sync:once": "bash sync-status.sh --once",
+    "proxy": "node message-proxy.js",
+    "start": "npm run build && node message-proxy.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.1",

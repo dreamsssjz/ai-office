@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+// employees prop 会覆盖 EMPLOYEES，用于动态状态同步
 import { EMPLOYEES, STATUS_CONFIG, UNASSIGNED_TASKS, PRIORITY_CONFIG } from '../data'
 import PixelSprite, { STATUS_BUBBLES } from './PixelSprite'
 import DayNightCycle, { TimeDisplay, getCurrentShichen } from './DayNightCycle'
@@ -286,6 +287,16 @@ function MessageDialog({ official, onClose, onSendMessage, messages }) {
                 marginBottom: 10,
                 textAlign: msg.from === 'me' ? 'right' : 'left',
               }}>
+                {/* 显示发送者标签 */}
+                <div style={{
+                  fontSize: 10,
+                  color: msg.from === 'me' ? '#4ade80' : '#FFD700',
+                  marginBottom: 2,
+                  paddingLeft: msg.from === 'me' ? 0 : 4,
+                  paddingRight: msg.from === 'me' ? 4 : 0,
+                }}>
+                  {msg.from === 'me' ? '我' : official.name}
+                </div>
                 <div style={{
                   display: 'inline-block',
                   maxWidth: '80%',
@@ -295,15 +306,21 @@ function MessageDialog({ official, onClose, onSendMessage, messages }) {
                   color: '#fff',
                   fontSize: 12,
                   wordBreak: 'break-word',
+                  opacity: msg.status === 'sending' ? 0.7 : 1,
+                  border: msg.from === 'agent' ? '1px solid #FFD700' : 'none',
                 }}>
                   {msg.text}
+                  {msg.status === 'sending' && <span style={{ marginLeft: 6 }}>⏳</span>}
+                  {msg.status === 'failed' && <span style={{ marginLeft: 6 }}>❌</span>}
                 </div>
                 <div style={{
                   fontSize: 10,
-                  color: '#666',
+                  color: msg.status === 'failed' ? '#f87171' : '#666',
                   marginTop: 2,
                 }}>
                   {msg.time}
+                  {msg.status === 'sent' && msg.from === 'me' && <span style={{ marginLeft: 4 }}>✓</span>}
+                  {msg.status === 'failed' && <span style={{ marginLeft: 4 }}>(发送失败)</span>}
                 </div>
               </div>
             ))
@@ -973,9 +990,10 @@ function TaskSidebar({ onAssignTask }) {
   )
 }
 
-export default function CourtSceneV2() {
-  const initChars = useRef(
-    EMPLOYEES.map((emp) => {
+export default function CourtSceneV2({ employees = EMPLOYEES }) {
+  // 根据传入的 employees 初始化/更新角色
+  const initChars = useMemo(() => {
+    return employees.map((emp) => {
       const zone = getSmartTargetZone(emp.status, emp.id, false)
       const pos = getRandomPosInZone(zone)
       return {
@@ -989,9 +1007,28 @@ export default function CourtSceneV2() {
         interactingWith: null,
       }
     })
-  ).current
+  }, []) // 只在挂载时初始化
   
   const [characters, setCharacters] = useState(initChars)
+  
+  // 当 employees prop 变化时（如状态更新），同步更新角色状态
+  useEffect(() => {
+    setCharacters(prev => {
+      return prev.map(char => {
+        const updatedEmp = employees.find(e => e.id === char.id)
+        if (!updatedEmp) return char
+        
+        // 只更新状态相关字段，保留位置等运行时状态
+        return {
+          ...char,
+          status: updatedEmp.status,
+          task: updatedEmp.task,
+          startTime: updatedEmp.startTime,
+          history: updatedEmp.history,
+        }
+      })
+    })
+  }, [employees])
   const [selected, setSelected] = useState(null)
   const [detailOfficial, setDetailOfficial] = useState(null)
   const [reportingOfficial, setReportingOfficial] = useState(null)
@@ -1123,18 +1160,81 @@ export default function CourtSceneV2() {
   }, [selected])
 
   // 发送消息
-  const handleSendMessage = (text) => {
+  const handleSendMessage = async (text) => {
     if (!detailOfficial) return
     const now = new Date()
     const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
+    const messageId = Date.now()
     
+    // 先添加用户消息到本地显示
     setMessages(prev => ({
       ...prev,
       [detailOfficial.id]: [
         ...(prev[detailOfficial.id] || []),
-        { from: 'me', text, time: timeStr }
+        { from: 'me', text, time: timeStr, status: 'sending', id: messageId }
       ]
     }))
+    
+    // 发送到后端代理
+    try {
+      const response = await fetch('/api/send-message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          officialId: detailOfficial.id,
+          message: text
+        })
+      })
+      
+      const result = await response.json()
+      
+      if (result.success) {
+        // 更新用户消息状态为已发送
+        setMessages(prev => ({
+          ...prev,
+          [detailOfficial.id]: prev[detailOfficial.id].map((msg) => 
+            msg.id === messageId
+              ? { ...msg, status: 'sent' }
+              : msg
+          )
+        }))
+        
+        // 如果有回复，添加 agent 回复到对话框
+        if (result.reply) {
+          const replyTimeStr = `${new Date().getHours().toString().padStart(2, '0')}:${new Date().getMinutes().toString().padStart(2, '0')}`
+          setMessages(prev => ({
+            ...prev,
+            [detailOfficial.id]: [
+              ...(prev[detailOfficial.id] || []),
+              { from: 'agent', text: result.reply, time: replyTimeStr, status: 'received' }
+            ]
+          }))
+        }
+      } else {
+        // 标记为失败
+        setMessages(prev => ({
+          ...prev,
+          [detailOfficial.id]: prev[detailOfficial.id].map((msg) => 
+            msg.id === messageId
+              ? { ...msg, status: 'failed', error: result.error }
+              : msg
+          )
+        }))
+        alert(`发送失败: ${result.error || '未知错误'}`)
+      }
+    } catch (err) {
+      console.error('发送消息失败:', err)
+      // 标记为失败
+      setMessages(prev => ({
+        ...prev,
+        [detailOfficial.id]: prev[detailOfficial.id].map((msg) => 
+          msg.id === messageId
+            ? { ...msg, status: 'failed', error: err.message }
+            : msg
+        )
+      }))
+      alert(`发送失败: ${err.message}`)
+    }
   }
   
   // 分配任务

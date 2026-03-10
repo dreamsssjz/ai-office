@@ -1,54 +1,42 @@
 #!/bin/bash
-# AI Office 一键启动脚本
+# AI办公室一键启动脚本
 
-set -e
+echo "🏛️ AI办公室启动中..."
+cd /Users/box/.openclaw/workspace/ai-office
 
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-FRONTEND_PORT=5173
-BACKEND_PORT=3001
+# 检查并停止旧服务
+echo "检查旧服务..."
+pkill -f "python3 -m http.server" 2>/dev/null
+kill $(cat proxy.pid 2>/dev/null) 2>/dev/null
+kill $(cat sync.pid 2>/dev/null) 2>/dev/null
+sleep 1
 
-echo "🏢 AI Office 启动中..."
+# 构建前端
+echo "📦 构建前端..."
+npm run build
 
-# 检查 Node.js
-if ! command -v node &> /dev/null; then
-  echo "❌ 未找到 Node.js，请先安装"
-  exit 1
-fi
-
-# 安装前端依赖
-echo "📦 检查前端依赖..."
-cd "$PROJECT_DIR"
-[ ! -d node_modules ] && npm install
-
-# 安装后端依赖
-echo "📦 检查后端依赖..."
-cd "$PROJECT_DIR/server"
-[ ! -d node_modules ] && npm install
-
-# 启动后端
-echo "🚀 启动后端 (port $BACKEND_PORT)..."
-cd "$PROJECT_DIR/server"
-node index.js &
-BACKEND_PID=$!
-echo "   后端 PID: $BACKEND_PID"
-
-# 等待后端就绪
+# 启动消息代理服务
+echo "🚀 启动消息代理服务..."
+nohup node message-proxy.js > proxy.log 2>&1 &
+echo $! > proxy.pid
 sleep 2
 
-# 启动前端
-echo "🚀 启动前端 (port $FRONTEND_PORT)..."
-cd "$PROJECT_DIR"
-npm run dev &
-FRONTEND_PID=$!
-echo "   前端 PID: $FRONTEND_PID"
+# 启动状态同步服务
+echo "🔄 启动状态同步服务..."
+nohup bash sync-status.sh > sync.log 2>&1 &
+echo $! > sync.pid
+sleep 1
 
+# 检查服务状态
 echo ""
-echo "✅ 启动完成！"
-echo "   本地访问: http://localhost:$FRONTEND_PORT"
+echo "=== 服务状态 ==="
+echo "消息代理: http://localhost:5173 (PID: $(cat proxy.pid))"
+curl -s http://localhost:5173/health | grep -o '"status":"ok"' && echo " ✓" || echo " ✗"
+echo "状态同步: PID $(cat sync.pid)"
+tail -1 sync.log | grep -o '状态已更新.*' || echo "运行中"
 echo ""
-echo "按 Ctrl+C 停止所有服务"
-
-# 捕获退出信号
-trap "echo '停止服务...'; kill $BACKEND_PID $FRONTEND_PID 2>/dev/null; exit 0" SIGINT SIGTERM
-
-wait
+echo "🌐 外网访问: https://office.boxsblog.com"
+echo ""
+echo "查看日志:"
+echo "  tail -f proxy.log"
+echo "  tail -f sync.log"

@@ -1,103 +1,187 @@
-# AI 朝廷 v1.0.0
+# AI办公室服务文档
 
-> AI 团队可视化管理系统 - 像素风朝廷主题
+## 功能说明
 
-![版本](https://img.shields.io/badge/version-1.0.0-blue)
-![React](https://img.shields.io/badge/React-19.2-61DAFB)
-![Vite](https://img.shields.io/badge/Vite-7.3-646CFF)
+AI办公室可视化界面包含以下功能：
 
-## 🎮 在线体验
+- **实时状态同步**: 每30秒检查 OpenClaw 活跃 sessions，同步角色在线状态
+- **消息对话**: 网页上可直接与AI伙计发送消息，消息会转发到对应 agent
+- **静态文件服务**: 提供前端页面访问
 
-- **主站**: https://www.boxsblog.com
-- **备用**: https://office.boxsblog.com
+## 架构
 
-## 📸 截图
+```
+┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
+│   Cloudflare    │────▶│  message-proxy   │────▶│   OpenClaw      │
+│     Tunnel      │     │   (Node.js)      │     │   Agents        │
+└─────────────────┘     │   Port: 5173     │     └─────────────────┘
+                        ├──────────────────┤
+                        │  /               │────▶ 静态文件 (dist/)
+                        │  /api/send-message│───▶ 消息转发
+                        │  /health         │────▶ 健康检查
+                        └──────────────────┘
+                                   │
+                        ┌──────────┴──────────┐
+                        │   sync-status.sh    │
+                        │   (每30秒轮询)       │
+                        └─────────────────────┘
+```
 
-![AI朝廷截图](./screenshot-final.png)
+## 快速开始
 
-## ✨ 核心功能
-
-### 1. 可视化团队管理
-- 7个 AI 成员（丞相、翰林、尚书、侍郎等）
-- 四区域场景：朝堂、御书房、演武场、厢房
-- 像素风格人物，支持行走动画
-
-### 2. 智能场景机制
-| 状态 | 文臣位置 | 武将位置 |
-|------|----------|----------|
-| 汇报时 | 御书房 | 御书房 |
-| 工作时 | 朝堂 | 演武场 |
-| 休息时 | 厢房 | 厢房 |
-
-### 3. 实时时间同步
-- 与现实北京时间同步
-- 12 时辰显示（子丑寅卯...）
-- 昼夜自动切换 + 夜间光源效果
-
-### 4. 交互功能
-- 点击人物查看详情
-- 发送消息
-- 分配任务
-- 实时状态气泡
-
-## 🏗️ 技术架构
-
-详见 [ARCHITECTURE.md](./ARCHITECTURE.md)
-
-## 📋 需求说明
-
-详见 [REQUIREMENTS.md](./REQUIREMENTS.md)
-
-## 🚀 快速开始
+### 一键启动
 
 ```bash
-# 安装依赖
-npm install
+cd /Users/box/.openclaw/workspace/ai-office
+./start.sh
+```
 
-# 开发模式
-npm run dev
+### 一键停止
 
-# 构建生产版本
+```bash
+./stop.sh
+```
+
+### 手动启动
+
+```bash
+# 1. 构建前端
 npm run build
 
-# 预览生产版本
-npm run preview
+# 2. 启动消息代理（包含静态文件服务）
+npm run proxy
+# 或后台运行
+nohup node message-proxy.js > proxy.log 2>&1 &
+echo $! > proxy.pid
+
+# 3. 启动状态同步
+npm run sync
+# 或后台运行
+nohup bash sync-status.sh > sync.log 2>&1 &
+echo $! > sync.pid
 ```
 
-## 📦 部署
+## 服务端口
 
-### Cloudflare Tunnel（推荐）
+| 服务 | 端口 | 说明 |
+|------|------|------|
+| message-proxy | 5173 | 主服务，提供静态文件和API |
+| sync-status | - | 后台脚本，更新 status.json |
+| cloudflared | - | 外网隧道，指向 localhost:5173 |
+
+## API 接口
+
+### 发送消息
+
 ```bash
-cloudflared tunnel run ai-office
+POST /api/send-message
+Content-Type: application/json
+
+{
+  "officialId": "analyst",
+  "message": "你好，翰林"
+}
 ```
 
-### 本地访问
-http://localhost:5173
+响应：
+```json
+{"success": true}
+```
 
-## 👥 团队成员
+### 健康检查
 
-| 角色 | 职责 | 场景位置 |
-|------|------|----------|
-| 小帅 | 主控/丞相 | 朝堂 |
-| 翰林 | 需求分析师 | 御书房 |
-| 尚书 | 技术架构师 | 御书房 |
-| 侍郎 | UI设计师 | 朝堂 |
-| 侍卫 | 前端开发 | 演武场 |
-| 将领 | 后端开发 | 演武场 |
-| 御史 | 测试员 | 厢房 |
+```bash
+GET /health
+```
 
-## 📝 版本历史
+响应：
+```json
+{"status": "ok", "time": "2026-03-10T16:54:53.792Z"}
+```
 
-### v1.0.0 (2026-03-10)
-- ✨ AI 朝廷复杂版完成
-- 🌙 夜间光源效果
-- ⏰ 现实时间同步
-- 🏃 智能场景分配
-- 💬 消息与任务系统
+## Agent 映射
 
-## 📄 许可证
+| 可视化角色 | data.js ID | OpenClaw Agent ID |
+|-----------|------------|-------------------|
+| 小帅/丞相 | xiaoshuai | main |
+| 翰林 | analyst | analyst |
+| 工部 | architect | architect |
+| 礼部 | designer | designer |
+| 兵侍 | frontend | frontend |
+| 兵尚 | backend | backend |
+| 御史 | tester | tester |
 
-MIT License
+## 配置选项
 
----
-Made with ❤️ by AI 朝廷团队
+### 状态同步
+
+| 环境变量 | 默认值 | 说明 |
+|----------|--------|------|
+| `STATUS_SYNC_INTERVAL` | 30 | 同步间隔（秒） |
+| `STATUS_OUTPUT_PATH` | ./dist/status.json | 状态文件路径 |
+
+### 消息代理
+
+| 环境变量 | 默认值 | 说明 |
+|----------|--------|------|
+| `MESSAGE_PROXY_PORT` | 5173 | 服务端口 |
+| `USER_ID` | ou_b587e7d22599298b168f684082bc8023 | 飞书用户ID |
+
+## 日志查看
+
+```bash
+# 消息代理日志
+tail -f proxy.log
+
+# 状态同步日志
+tail -f sync.log
+```
+
+## 故障排查
+
+### 502 Bad Gateway
+
+```bash
+# 检查服务是否运行
+curl http://localhost:5173/health
+
+# 重启服务
+./stop.sh && ./start.sh
+```
+
+### 消息发送失败
+
+1. 检查 agent 是否在线：
+   ```bash
+   openclaw sessions
+   ```
+
+2. 测试消息发送：
+   ```bash
+   curl -X POST http://localhost:5173/api/send-message \
+     -H "Content-Type: application/json" \
+     -d '{"officialId":"analyst","message":"test"}'
+   ```
+
+### 状态不更新
+
+```bash
+# 检查 status.json
+cat dist/status.json
+
+# 手动触发同步
+npm run sync:once
+```
+
+## 开机自启（macOS）
+
+```bash
+# 复制 plist 文件
+cp com.openclaw.ai-office-sync.plist ~/Library/LaunchAgents/
+
+# 加载并启动
+launchctl load ~/Library/LaunchAgents/com.openclaw.ai-office-sync.plist
+launchctl start com.openclaw.ai-office-sync
+```
+
+plist 需要修改 `ProgramArguments` 指向 `start.sh` 脚本。
